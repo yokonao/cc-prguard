@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.3.4 - 2026-11-29
 
+- Built with Go 1.27.4, which includes security fixes to cgo, the `go` command, the compiler, the linker, and the `net/http` package.
 - README: document that shell commands injected into a skill or slash command are not checked, since they run without PreToolUse hooks.
 - README: document that the hook also checks commands run from Code Mode (Claude Code v2.1.323 or later), and that from v2.1.329 a failing hook refuses them only with `"onFailure": "block"`.
 
