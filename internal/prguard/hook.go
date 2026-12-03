@@ -94,5 +94,6 @@ func check(cwd string, an analysis) (string, error) {
 func unknownReason(why string) string {
 	return fmt.Sprintf("cc-prguard cannot check the PR rules for this command because %s.\n"+
 		"Run gh pr create as a plain command with literal arguments: no eval, variables, or wrapper shells around gh, "+
-		"its subcommands, -R, --label, or a preceding cd. Do not work around this check.", why)
+		"its subcommands, -R, --label, or a preceding cd. To create a PR, use gh pr create rather than gh api. "+
+		"Do not work around this check.", why)
 }

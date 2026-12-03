@@ -23,6 +23,7 @@ type prCreate struct {
 	dryRun     bool
 	help       bool
 	web        bool
+	api        bool // created with gh api, which cannot set labels or a milestone
 }
 
 // analysis is the result of statically analyzing a Bash command.
@@ -33,8 +34,8 @@ type analysis struct {
 }
 
 // prCreateText gates analysis.unknown so that commands that cannot be inspected are denied only when they look
-// like they create a PR.
-var prCreateText = regexp.MustCompile(`(?s)\bpr\b.*\b(create|new)\b`)
+// like they create a PR, with gh pr create or with gh api.
+var prCreateText = regexp.MustCompile(`(?s)\bpr\b.*\b(create|new)\b|\bapi\b.*(\bpulls\b([^/]|$)|createPullRequest)`)
 
 // gh pr create flags that take a value.
 var valueFlags = []string{
@@ -570,6 +571,10 @@ func (w *walker) gh(args []token, st *shellState, fromStdin bool) {
 			w.failAlways("gh runs with arguments assembled at run time")
 			return
 		}
+		if k < len(args) && sub[0] == "pr" && args[k].val == "api" {
+			w.ghAPI(args[k+1:], st, fromStdin)
+			return
+		}
 		if k >= len(args) || !slices.Contains(sub, args[k].val) {
 			return
 		}
@@ -631,6 +636,118 @@ func (w *walker) gh(args []token, st *shellState, fromStdin bool) {
 		}
 	}
 	w.prs = append(w.prs, pr)
+}
+
+// gh api flags that take a value.
+var apiValueFlags = []string{
+	"-X", "--method", "-f", "--raw-field", "-F", "--field", "-H", "--header", "--input", "-q", "--jq",
+	"-t", "--template", "--cache", "-p", "--preview", "--hostname",
+}
+
+// pullsEndpoint matches the REST endpoint that creates a PR, capturing owner and repo.
+var pullsEndpoint = regexp.MustCompile(`^(?:https?://[^/]+/(?:api/v3/)?)?/?repos/([^/]+)/([^/]+)/pulls/?(?:\?.*)?$`)
+
+// ghAPI records a PR created by a POST to repos/<owner>/<repo>/pulls. A PR created with GraphQL cannot be
+// checked, so a mutation that mentions createPullRequest is denied.
+func (w *walker) ghAPI(args []token, st *shellState, fromStdin bool) {
+	var endpoint *token
+	var method token
+	methodSet := false
+	fields, input, opaque := false, false, false
+	pr := &prCreate{cdDir: st.dir, dirUnknown: st.dirUnknown, api: true}
+	draftUnknown, queryUnknown, createMutation := false, false, false
+	for j := 0; j < len(args); j++ {
+		a := args[j]
+		name, v, ok := apiFlag(args, &j)
+		switch {
+		case ok && (name == "-X" || name == "--method"):
+			method, methodSet = v, true
+		case ok && (name == "-f" || name == "--raw-field" || name == "-F" || name == "--field"):
+			fields = true
+			key, val, _ := strings.Cut(v.val, "=")
+			switch {
+			case !v.known && !strings.Contains(v.val, "="):
+				draftUnknown, queryUnknown = true, true
+			case key == "draft":
+				pr.draft = v.known && val == "true"
+				draftUnknown = !v.known
+			case key == "query":
+				queryUnknown = !v.known
+				createMutation = strings.Contains(val, "createPullRequest")
+			}
+		case ok && name == "--input":
+			input = true
+		case ok:
+		case strings.HasPrefix(a.val, "-"):
+			opaque = opaque || !a.known
+		case endpoint == nil:
+			endpoint = &args[j]
+		case !a.known:
+			opaque = true
+		}
+	}
+
+	if endpoint != nil && endpoint.known && endpoint.val == "graphql" {
+		switch {
+		case createMutation:
+			w.fail("it creates a PR through the GraphQL API")
+		case queryUnknown || opaque:
+			w.fail("a gh api graphql query is not a literal word")
+		}
+		return
+	}
+	var m []string
+	if endpoint != nil && endpoint.known {
+		if m = pullsEndpoint.FindStringSubmatch(endpoint.val); m == nil {
+			return
+		}
+	}
+	methodKnown := !methodSet || method.known
+	post := fields || input
+	if methodSet {
+		post = strings.EqualFold(method.val, "POST")
+	}
+	if methodKnown && !post && !opaque && !fromStdin {
+		return // GET, PATCH, and the like do not create a PR
+	}
+	switch {
+	case endpoint == nil || !endpoint.known:
+		w.fail("a gh api endpoint is not a literal word")
+	case fromStdin:
+		w.failAlways("gh runs with arguments assembled at run time")
+	case !methodKnown || opaque:
+		w.fail("a gh api argument is not a literal word")
+	case input:
+		w.fail("the PR fields come from --input")
+	case draftUnknown:
+		w.fail("a gh api draft field is not a literal word")
+	default:
+		if !strings.Contains(m[1], "{") && !strings.Contains(m[2], "{") {
+			pr.repo = m[1] + "/" + m[2]
+		}
+		w.prs = append(w.prs, pr)
+	}
+}
+
+// apiFlag returns the name and value of a gh api flag that takes a value, including the attached -Xvalue form.
+func apiFlag(args []token, i *int) (string, token, bool) {
+	a := args[*i]
+	for _, f := range apiValueFlags {
+		if strings.HasPrefix(f, "--") {
+			if v, ok := flagValue(args, i, f, f); ok {
+				return f, v, true
+			}
+			continue
+		}
+		if a.val == f {
+			v, _ := flagValue(args, i, f, f)
+			return f, v, true
+		}
+		if v, ok := strings.CutPrefix(a.val, f); ok && v != "" {
+			return f, token{val: v, known: a.known}, true
+		}
+	}
+	return "", token{}, false
 }
 
 // token is a shell word. For a word that is not statically known, val is its literal prefix.

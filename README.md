@@ -74,6 +74,9 @@ A command that looks like it creates a PR but cannot be inspected statically, su
 
 `gh pr create --help` and `--dry-run` are always allowed.
 
+A PR created with `gh api` is checked too. A POST to `repos/<owner>/<repo>/pulls` (implied by `-f` / `-F` fields, as in `gh`) must set `-F draft=true` under `require-draft`, and is denied with a request to use `gh pr create` under `require-labels` or `require-milestone`, since that endpoint cannot set them. `{owner}/{repo}` placeholders resolve like a repository without `-R`. Other endpoints and methods, such as listing PRs or `-X PATCH repos/<owner>/<repo>/pulls/<number>`, are allowed.
+A POST to that endpoint whose fields come from `--input`, and a GraphQL query that mentions `createPullRequest`, are denied. A GraphQL query read from a file (`-F query=@file`) is not inspected.
+
 ## Development
 
 ```sh

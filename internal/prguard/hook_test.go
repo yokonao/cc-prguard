@@ -49,6 +49,19 @@ func TestRun(t *testing.T) {
 		require.NoError(t, Run(hookJSON(t, "PreToolUse", cfgHome, `gh pr create -d -m Q3 -l type:1`), &out))
 		assert.Empty(t, out.String())
 	})
+	t.Run("gh api with placeholders resolves the repo from cwd", func(t *testing.T) {
+		var out bytes.Buffer
+		require.NoError(t, Run(hookJSON(t, "PreToolUse", cfgHome, `gh api 'repos/{owner}/{repo}/pulls' -F draft=true`), &out))
+		var got hookOutput
+		require.NoError(t, json.Unmarshal(out.Bytes(), &got))
+		assert.Contains(t, got.HookSpecificOutput.PermissionDecisionReason, "acme/api")
+		assert.Contains(t, got.HookSpecificOutput.PermissionDecisionReason, "use gh pr create instead")
+	})
+	t.Run("gh api listing PRs is allowed", func(t *testing.T) {
+		var out bytes.Buffer
+		require.NoError(t, Run(hookJSON(t, "PreToolUse", cfgHome, `gh api 'repos/{owner}/{repo}/pulls'`), &out))
+		assert.Empty(t, out.String())
+	})
 	t.Run("ignores events other than PreToolUse", func(t *testing.T) {
 		var out bytes.Buffer
 		require.NoError(t, Run(hookJSON(t, "PostToolUse", cfgHome, `gh pr create`), &out))

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A PR created with `gh api` is now checked. A POST to `repos/<owner>/<repo>/pulls` needs `-F draft=true` under `require-draft`, and is denied under `require-labels` or `require-milestone` with a request to use `gh pr create`. `--input` to that endpoint and a GraphQL `createPullRequest` mutation are denied because they cannot be inspected. Previously these were allowed without checks.
+
 ## v0.3.4 - 2026-11-29
 
 - Built with Go 1.27.4, which includes security fixes to cgo, the `go` command, the compiler, the linker, and the `net/http` package.
