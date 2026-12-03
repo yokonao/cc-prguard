@@ -93,6 +93,15 @@ func (c *config) check(repo string, pr *prCreate) string {
 		if r.ForbidWeb && pr.web {
 			add("remove --web (rules cannot be checked in the browser flow)")
 		}
+		if pr.api {
+			if r.RequireDraft && !pr.draft {
+				add("add -F draft=true")
+			}
+			if r.RequireMilestone || len(r.RequireLabels) > 0 {
+				add("use gh pr create instead, since the API endpoint for creating a PR cannot set labels or a milestone")
+			}
+			continue
+		}
 		if r.RequireDraft && !pr.draft {
 			add("add --draft")
 		}
@@ -118,7 +127,11 @@ func (c *config) check(repo string, pr *prCreate) string {
 		target = "this repository"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "gh pr create does not satisfy the PR rules for %s. Fix the command and re-run:\n", target)
+	cmd := "gh pr create"
+	if pr.api {
+		cmd = "gh api"
+	}
+	fmt.Fprintf(&b, "%s does not satisfy the PR rules for %s. Fix the command and re-run:\n", cmd, target)
 	for _, f := range fixes {
 		fmt.Fprintf(&b, "  - %s\n", f)
 	}

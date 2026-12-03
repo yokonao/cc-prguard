@@ -52,6 +52,15 @@ func TestCheck(t *testing.T) {
 		{name: "omits satisfied requirements", repo: "acme/x", cmd: `gh pr create -l type:1`, contains: []string{"--draft"}, absent: []string{"--label"}},
 		{name: "unresolved repo skips rules with repos", cmd: `gh pr create -d`},
 		{name: "unresolved repo still gets global rules", cmd: `gh pr create`, contains: []string{"this repository", "--draft"}},
+		{name: "gh api satisfies draft", repo: "other/repo", cmd: `gh api repos/other/repo/pulls -F draft=true`},
+		{name: "gh api missing draft", repo: "other/repo", cmd: `gh api repos/other/repo/pulls -f title=x`, contains: []string{"gh api does not satisfy", "add -F draft=true"}},
+		{
+			name:     "gh api cannot satisfy labels or milestone",
+			repo:     "acme/api",
+			cmd:      `gh api repos/acme/api/pulls -F draft=true`,
+			contains: []string{"use gh pr create instead"},
+			absent:   []string{"--label", "--milestone", "draft=true"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
