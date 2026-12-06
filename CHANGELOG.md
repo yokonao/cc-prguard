@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.3.5 - 2026-12-06
 
 - A PR created with `gh api` is now checked. A POST to `repos/<owner>/<repo>/pulls` needs `-F draft=true` under `require-draft`, and is denied under `require-labels` or `require-milestone` with a request to use `gh pr create`. `--input` to that endpoint and a GraphQL `createPullRequest` mutation are denied because they cannot be inspected. Previously these were allowed without checks.
 
