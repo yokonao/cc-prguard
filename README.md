@@ -66,6 +66,10 @@ rules:
 | `forbid-web` | No `--web`, since the browser flow bypasses the checks |
 | `require-milestone` | `--milestone` |
 | `require-labels` | For each entry, at least one `--label` from `one-of`. `hint` is shown with the fix. |
+| `forbid-empty-body-file` | `--body-file` (`-F`) names a file that exists and is not empty. Also checked for `gh pr edit`. |
+
+`forbid-empty-body-file` is the only rule that applies to `gh pr edit`. `--body-file -` (stdin) is allowed, and a path that is not a literal word is denied.
+The file is read when the hook runs, before the command starts, so a body written earlier in the same command (`cat > body.md <<EOF ... EOF; gh pr create -F body.md`) counts as missing: write the body in a separate Bash call.
 
 The target repository is resolved in the same order as `gh`: `-R` / `--repo`, the `gh repo set-default` remote, then `origin`. An earlier `cd <dir>` in the same shell (after `&&`, `;`, or a newline, scoped to its subshell) is taken into account. If the repository cannot be resolved, only rules without `repos` apply.
 

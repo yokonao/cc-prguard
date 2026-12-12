@@ -192,6 +192,38 @@ func TestRunCommands(t *testing.T) {
 	}
 }
 
+func TestRunBodyFile(t *testing.T) {
+	cfgHome := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfgHome)
+	require.NoError(t, os.MkdirAll(filepath.Join(cfgHome, "cc-prguard"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(cfgHome, "cc-prguard", "config.yaml"),
+		[]byte("rules:\n  - forbid-empty-body-file: true\n"), 0o600))
+	cwd := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(cwd, "sub"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(cwd, "sub", "body.md"), []byte("x"), 0o600))
+
+	for _, tt := range []struct {
+		name string
+		cmd  string
+		deny bool
+	}{
+		{name: "path relative to a preceding cd", cmd: `cd sub && gh pr create -F body.md`},
+		{name: "path relative to the hook cwd", cmd: `gh pr create -F body.md`, deny: true},
+		{name: "written in the same command", cmd: "cat > sub/new.md <<EOF\nbody\nEOF\ngh pr create -F sub/new.md", deny: true},
+		{name: "edit without body file", cmd: `gh pr edit 1 --add-label x`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var out bytes.Buffer
+			require.NoError(t, Run(hookJSON(t, "PreToolUse", cwd, tt.cmd), &out))
+			if !tt.deny {
+				assert.Empty(t, out.String())
+				return
+			}
+			assert.Contains(t, out.String(), "is empty or missing")
+		})
+	}
+}
+
 func TestRunWithoutRules(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	var out bytes.Buffer

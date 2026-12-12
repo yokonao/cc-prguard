@@ -24,6 +24,8 @@ type rule struct {
 	ForbidWeb        bool        `yaml:"forbid-web"`
 	RequireMilestone bool        `yaml:"require-milestone"`
 	RequireLabels    []labelRule `yaml:"require-labels"`
+	// ForbidEmptyBodyFile reads the file when the hook runs, so a file written earlier in the same command fails.
+	ForbidEmptyBodyFile bool `yaml:"forbid-empty-body-file"`
 }
 
 // labelRule requires at least one label from OneOf. Hint is appended to the deny reason.
@@ -78,8 +80,8 @@ func (r *rule) matches(repo string) bool {
 	})
 }
 
-// check returns the deny reason, or an empty string when pr satisfies every rule.
-func (c *config) check(repo string, pr *prCreate) string {
+// check returns the deny reason, or an empty string when pr satisfies every rule. cwd is the directory gh runs in.
+func (c *config) check(repo, cwd string, pr *prCreate) string {
 	var fixes []string
 	add := func(s string) {
 		if !slices.Contains(fixes, s) {
@@ -88,6 +90,14 @@ func (c *config) check(repo string, pr *prCreate) string {
 	}
 	for _, r := range c.Rules {
 		if !r.matches(repo) {
+			continue
+		}
+		if r.ForbidEmptyBodyFile {
+			if fix := bodyFileFix(cwd, pr); fix != "" {
+				add(fix)
+			}
+		}
+		if pr.edit {
 			continue
 		}
 		if r.ForbidWeb && pr.web {
@@ -128,12 +138,37 @@ func (c *config) check(repo string, pr *prCreate) string {
 	}
 	var b strings.Builder
 	cmd := "gh pr create"
-	if pr.api {
+	switch {
+	case pr.api:
 		cmd = "gh api"
+	case pr.edit:
+		cmd = "gh pr edit"
 	}
 	fmt.Fprintf(&b, "%s does not satisfy the PR rules for %s. Fix the command and re-run:\n", cmd, target)
 	for _, f := range fixes {
 		fmt.Fprintf(&b, "  - %s\n", f)
 	}
 	return b.String()
+}
+
+// bodyFileFix returns the fix when --body-file names a file that is missing or empty. cwd is empty when it is not
+// statically known.
+func bodyFileFix(cwd string, pr *prCreate) string {
+	if !pr.bodyFileSet || (pr.bodyFile.known && pr.bodyFile.val == "-") {
+		return ""
+	}
+	if !pr.bodyFile.known {
+		return "pass --body-file a literal path, so that cc-prguard can check that the body is written"
+	}
+	p := pr.bodyFile.val
+	if !filepath.IsAbs(p) {
+		if cwd == "" {
+			return "pass --body-file an absolute path, since the directory gh runs in is not a literal path"
+		}
+		p = filepath.Join(cwd, p)
+	}
+	if fi, err := os.Stat(p); err != nil || fi.Size() == 0 {
+		return fmt.Sprintf("--body-file %s is empty or missing; write the body in an earlier command, then re-run", pr.bodyFile.val)
+	}
+	return ""
 }

@@ -64,7 +64,7 @@ func TestCheck(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := cfg.check(tt.repo, parseOne(t, tt.cmd))
+			got := cfg.check(tt.repo, "", parseOne(t, tt.cmd))
 			if len(tt.contains) == 0 {
 				assert.Empty(t, got)
 				return
@@ -79,8 +79,50 @@ func TestCheck(t *testing.T) {
 	}
 
 	t.Run("deduplicates requirements", func(t *testing.T) {
-		got := cfg.check("acme/api", parseOne(t, `gh pr create -l type:0 -m Q3`))
+		got := cfg.check("acme/api", "", parseOne(t, `gh pr create -l type:0 -m Q3`))
 		assert.Equal(t, "gh pr create does not satisfy the PR rules for acme/api. Fix the command and re-run:\n  - add --draft\n", got)
+	})
+}
+
+func TestCheckBodyFile(t *testing.T) {
+	cfg, err := loadConfig(writeConfig(t, "rules:\n  - forbid-empty-body-file: true\n"))
+	require.NoError(t, err)
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "body.md"), []byte("Fixes #1\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "empty.md"), nil, 0o600))
+
+	tests := []struct {
+		name     string
+		cwd      string
+		cmd      string
+		contains string
+	}{
+		{name: "written file", cwd: dir, cmd: `gh pr create -F body.md`},
+		{name: "absolute path", cmd: `gh pr create -F ` + filepath.Join(dir, "body.md")},
+		{name: "stdin", cmd: `gh pr create -F -`},
+		{name: "no body file", cmd: `gh pr create`},
+		{name: "empty file", cwd: dir, cmd: `gh pr create -F empty.md`, contains: "--body-file empty.md is empty or missing"},
+		{name: "missing file", cwd: dir, cmd: `gh pr create --body-file=nope.md`, contains: "--body-file nope.md is empty or missing"},
+		{name: "edit with empty file", cwd: dir, cmd: `gh pr edit 3 -F empty.md`, contains: "gh pr edit does not satisfy"},
+		{name: "non-literal path", cwd: dir, cmd: `gh pr create -F "$f"`, contains: "a literal path"},
+		{name: "relative path in an unknown directory", cmd: `gh pr create -F body.md`, contains: "an absolute path"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := cfg.check("acme/api", tt.cwd, parseOne(t, tt.cmd))
+			if tt.contains == "" {
+				assert.Empty(t, got)
+				return
+			}
+			assert.Contains(t, got, tt.contains)
+		})
+	}
+
+	t.Run("edit is not checked against create rules", func(t *testing.T) {
+		assert.Empty(t, cfg.check("acme/api", dir, parseOne(t, `gh pr edit 3 -F body.md`)))
+		cfg, err := loadConfig(writeConfig(t, testConfig))
+		require.NoError(t, err)
+		assert.Empty(t, cfg.check("acme/api", dir, parseOne(t, `gh pr edit 3 -F empty.md`)))
 	})
 }
 

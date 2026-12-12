@@ -12,7 +12,7 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// prCreate holds the parts of a `gh pr create` invocation that rules check.
+// prCreate holds the parts of a `gh pr create` or `gh pr edit` invocation that rules check.
 type prCreate struct {
 	repo       string // owner/repo from -R / --repo
 	cdDir      string // directory set by preceding cd commands, relative to the hook cwd unless absolute
@@ -24,6 +24,10 @@ type prCreate struct {
 	help       bool
 	web        bool
 	api        bool // created with gh api, which cannot set labels or a milestone
+	edit       bool // gh pr edit, which only forbid-empty-body-file checks
+	// bodyFile is the --body-file value; set reports whether the flag was given.
+	bodyFile    token
+	bodyFileSet bool
 }
 
 // analysis is the result of statically analyzing a Bash command.
@@ -36,6 +40,13 @@ type analysis struct {
 // prCreateText gates analysis.unknown so that commands that cannot be inspected are denied only when they look
 // like they create a PR, with gh pr create or with gh api.
 var prCreateText = regexp.MustCompile(`(?s)\bpr\b.*\b(create|new)\b|\bapi\b.*(\bpulls\b([^/]|$)|createPullRequest)`)
+
+// gh pr edit flags that take a value.
+var editValueFlags = []string{
+	"--add-assignee", "--add-label", "--add-project", "--add-reviewer", "-B", "--base", "-b", "--body",
+	"-F", "--body-file", "-m", "--milestone", "--remove-assignee", "--remove-label", "--remove-project",
+	"--remove-reviewer", "-t", "--title",
+}
 
 // gh pr create flags that take a value.
 var valueFlags = []string{
@@ -539,13 +550,13 @@ func (w *walker) shell(args []token, st *shellState) {
 	}
 }
 
-// gh records a `gh pr create`. With fromStdin, more arguments are assembled at run time, so gh is denied unless
+// gh records a `gh pr create` or `gh pr edit`. With fromStdin, more arguments are assembled at run time, so gh is denied unless
 // its literal arguments already name another subcommand.
 func (w *walker) gh(args []token, st *shellState, fromStdin bool) {
 	pr := &prCreate{cdDir: st.dir, dirUnknown: st.dirUnknown}
 	// Find `pr create`, accepting -R before either subcommand.
 	k := 0
-	for _, sub := range [][]string{{"pr"}, {"create", "new"}} {
+	for _, sub := range [][]string{{"pr"}, {"create", "new", "edit"}} {
 		for ; k < len(args); k++ {
 			if v, ok := flagValue(args, &k, "-R", "--repo"); ok {
 				if !v.known {
@@ -584,6 +595,10 @@ func (w *walker) gh(args []token, st *shellState, fromStdin bool) {
 		w.failAlways("gh runs with arguments assembled at run time")
 		return
 	}
+	if args[k-1].val == "edit" {
+		w.ghEdit(args[k:], pr)
+		return
+	}
 
 	for j := k; j < len(args); j++ {
 		a := args[j]
@@ -613,6 +628,10 @@ func (w *walker) gh(args []token, st *shellState, fromStdin bool) {
 			pr.repo = normalizeRepo(v.val)
 			continue
 		}
+		if v, ok := flagValue(args, &j, "-F", "--body-file"); ok {
+			pr.bodyFile, pr.bodyFileSet = v, true
+			continue
+		}
 		if !a.known {
 			if name, _, ok := strings.Cut(a.val, "="); ok && slices.Contains(valueFlags, name) {
 				continue
@@ -636,6 +655,44 @@ func (w *walker) gh(args []token, st *shellState, fromStdin bool) {
 		}
 	}
 	w.prs = append(w.prs, pr)
+}
+
+// ghEdit records a `gh pr edit`. Its arguments cannot create a PR, so non-literal ones are allowed.
+func (w *walker) ghEdit(args []token, pr *prCreate) {
+	pr.edit = true
+	for j := 0; j < len(args); j++ {
+		a := args[j]
+		if a.known && a.val == "--" {
+			break
+		}
+		if v, ok := flagValue(args, &j, "-R", "--repo"); ok {
+			if !v.known {
+				w.fail("a --repo value is not a literal word")
+				return
+			}
+			pr.repo = normalizeRepo(v.val)
+			continue
+		}
+		if v, ok := flagValue(args, &j, "-F", "--body-file"); ok {
+			pr.bodyFile, pr.bodyFileSet = v, true
+			continue
+		}
+		if !a.known {
+			continue
+		}
+		switch {
+		case a.val == "-h" || a.val == "--help":
+			pr.help = true
+		case slices.Contains(editValueFlags, a.val):
+			j++
+		case pr.repo == "" && strings.Contains(a.val, "/pull/"):
+			// A PR URL selects its repository, as in gh.
+			pr.repo = normalizeRepo(a.val[:strings.Index(a.val, "/pull/")])
+		}
+	}
+	if pr.bodyFileSet || pr.help {
+		w.prs = append(w.prs, pr)
+	}
 }
 
 // gh api flags that take a value.
