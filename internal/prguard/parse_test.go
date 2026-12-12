@@ -253,3 +253,40 @@ func TestResolveRepo(t *testing.T) {
 	git("config", "remote.upstream.gh-resolved", "base")
 	assert.Equal(t, "org/repo", resolveRepo(dir), "prefers gh repo set-default")
 }
+
+func TestParseBodyFile(t *testing.T) {
+	tests := []struct {
+		name string
+		cmd  string
+		want *prCreate // nil: no PR is recorded
+	}{
+		{name: "create -F", cmd: `gh pr create -F body.md`, want: &prCreate{bodyFile: token{val: "body.md", known: true}, bodyFileSet: true}},
+		{name: "create --body-file=", cmd: `gh pr create --body-file=/tmp/b`, want: &prCreate{bodyFile: token{val: "/tmp/b", known: true}, bodyFileSet: true}},
+		{name: "create non-literal", cmd: `gh pr create -F "$f"`, want: &prCreate{bodyFileSet: true}},
+		{
+			name: "edit with number and other flags",
+			cmd:  `gh pr edit 12 --add-label x -t "-F" --body-file b.md`,
+			want: &prCreate{edit: true, bodyFile: token{val: "b.md", known: true}, bodyFileSet: true},
+		},
+		{
+			name: "edit with a PR URL",
+			cmd:  `gh pr edit https://github.com/acme/api/pull/3 -F b.md`,
+			want: &prCreate{edit: true, repo: "acme/api", bodyFile: token{val: "b.md", known: true}, bodyFileSet: true},
+		},
+		{name: "edit with a non-literal number", cmd: `gh pr edit "$n" -F -`, want: &prCreate{edit: true, bodyFile: token{val: "-", known: true}, bodyFileSet: true}},
+		{name: "edit without body file", cmd: `gh pr edit 12 --add-label x`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			an := parseCommand(tt.cmd)
+			require.Empty(t, an.unknown)
+			if tt.want == nil {
+				assert.Empty(t, an.prs)
+				return
+			}
+			require.Len(t, an.prs, 1)
+			got := an.prs[0]
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

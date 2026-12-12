@@ -1,4 +1,4 @@
-// Package prguard implements a Claude Code PreToolUse hook. It parses `gh pr create` in Bash
+// Package prguard implements a Claude Code PreToolUse hook. It parses `gh pr create` and `gh pr edit` in Bash
 // commands and denies the call with fix instructions when it violates the per-repository rules.
 package prguard
 
@@ -84,7 +84,11 @@ func check(cwd string, an analysis) (string, error) {
 		if repo == "" && !pr.dirUnknown {
 			repo = resolveRepo(pr.dir(cwd))
 		}
-		if r := cfg.check(repo, pr); r != "" && !slices.Contains(reasons, r) {
+		dir := ""
+		if !pr.dirUnknown {
+			dir = pr.dir(cwd)
+		}
+		if r := cfg.check(repo, dir, pr); r != "" && !slices.Contains(reasons, r) {
 			reasons = append(reasons, r)
 		}
 	}
