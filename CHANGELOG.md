@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.0 - 2026-12-13
+
+- New rule `forbid-empty-body-file`: `gh pr create` and `gh pr edit` are denied when `--body-file` (`-F`) names a file that is missing or empty. `--body-file -` (stdin) is allowed, and a path that is not a literal word is denied. It is the only rule that applies to `gh pr edit`.
+- Built with Go 1.27.5.
+
 ## v0.3.5 - 2026-12-06
 
 - A PR created with `gh api` is now checked. A POST to `repos/<owner>/<repo>/pulls` needs `-F draft=true` under `require-draft`, and is denied under `require-labels` or `require-milestone` with a request to use `gh pr create`. `--input` to that endpoint and a GraphQL `createPullRequest` mutation are denied because they cannot be inspected. Previously these were allowed without checks.
